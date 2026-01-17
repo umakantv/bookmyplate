@@ -1,0 +1,103 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 40 33% 98%;
+    --foreground: 30 10% 15%;
+    --card: 0 0% 100%;
+    --card-foreground: 30 10% 15%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 30 10% 15%;
+    --primary: 25 80% 50%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 40 20% 95%;
+    --secondary-foreground: 30 10% 20%;
+    --muted: 40 20% 95%;
+    --muted-foreground: 30 5% 45%;
+    --accent: 35 50% 90%;
+    --accent-foreground: 30 10% 20%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 40 15% 88%;
+    --input: 40 15% 90%;
+    --ring: 25 80% 50%;
+    --radius: 0.625rem;
+  }
+
+  .dark {
+    --background: 30 10% 10%;
+    --foreground: 40 10% 95%;
+    --card: 30 10% 12%;
+    --card-foreground: 40 10% 95%;
+    --popover: 30 10% 12%;
+    --popover-foreground: 40 10% 95%;
+    --primary: 25 70% 55%;
+    --primary-foreground: 30 10% 10%;
+    --secondary: 30 10% 18%;
+    --secondary-foreground: 40 10% 95%;
+    --muted: 30 10% 18%;
+    --muted-foreground: 40 5% 60%;
+    --accent: 25 30% 25%;
+    --accent-foreground: 40 10% 95%;
+    --destructive: 0 70% 50%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 30 10% 22%;
+    --input: 30 10% 18%;
+    --ring: 25 70% 55%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+/* Animation utilities */
+@keyframes slide-in-from-top {
+  from {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes slide-in-from-bottom {
+  from {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-slide-in-from-top {
+  animation: slide-in-from-top 0.3s ease-out;
+}
+
+.animate-slide-in-from-bottom {
+  animation: slide-in-from-bottom 0.3s ease-out;
+}
+
+.animate-fade-in {
+  animation: fade-in 0.3s ease-out;
+}
