@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import { Plus, UtensilsCrossed, Pencil, Trash2, Loader2, Eye, EyeOff, Calendar, Coffee, Sun, Moon } from "lucide-react";
+import { Plus, UtensilsCrossed, Pencil, Trash2, Loader2, Eye, EyeOff, Calendar, Coffee, Sun, Moon, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,6 +26,16 @@ import {
   DialogTrigger,
   DialogFooter,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { MultiImageUpload } from "@/components/common/image-upload";
 import { EmptyState } from "@/components/common/empty-state";
@@ -76,6 +86,11 @@ export default function MenusPage() {
   const [editingMenu, setEditingMenu] = useState<Menu | null>(null);
   const [schedulingMenu, setSchedulingMenu] = useState<Menu | null>(null);
   const [saving, setSaving] = useState(false);
+  
+  // Delete confirmation state
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [scheduleToDelete, setScheduleToDelete] = useState<MenuSchedule | null>(null);
+  const [deletingSchedule, setDeletingSchedule] = useState(false);
   
   const [formData, setFormData] = useState({
     name: "",
@@ -236,9 +251,17 @@ export default function MenusPage() {
     }
   };
 
-  const handleDeleteSchedule = async (scheduleId: string) => {
+  const handleScheduleClick = (schedule: MenuSchedule) => {
+    setScheduleToDelete(schedule);
+    setDeleteConfirmOpen(true);
+  };
+
+  const handleConfirmDeleteSchedule = async () => {
+    if (!scheduleToDelete) return;
+
+    setDeletingSchedule(true);
     try {
-      const response = await fetch(`/api/menu-schedules?id=${scheduleId}`, { method: "DELETE" });
+      const response = await fetch(`/api/menu-schedules?id=${scheduleToDelete.id}`, { method: "DELETE" });
       const data = await response.json();
       if (data.success) {
         toast.success("Schedule removed");
@@ -248,6 +271,10 @@ export default function MenusPage() {
       }
     } catch (error) {
       toast.error("Failed to delete schedule");
+    } finally {
+      setDeletingSchedule(false);
+      setDeleteConfirmOpen(false);
+      setScheduleToDelete(null);
     }
   };
 
@@ -475,6 +502,72 @@ export default function MenusPage() {
           </DialogContent>
         </Dialog>
 
+        {/* Delete Schedule Confirmation Dialog */}
+        <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-amber-500" />
+                Remove Scheduled Date?
+              </AlertDialogTitle>
+              <AlertDialogDescription asChild>
+                <div className="space-y-3">
+                  {scheduleToDelete && (
+                    <>
+                      <p>
+                        Are you sure you want to remove the schedule for{" "}
+                        <span className="font-semibold">
+                          {format(new Date(scheduleToDelete.availableDate), "EEEE, MMMM d, yyyy")}
+                        </span>
+                        ?
+                      </p>
+                      {scheduleToDelete.currentOrders > 0 ? (
+                        <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-lg">
+                          <p className="text-amber-800 dark:text-amber-200 font-medium">
+                            ⚠️ Warning: This date has existing pre-orders!
+                          </p>
+                          <p className="text-amber-700 dark:text-amber-300 text-sm mt-1">
+                            <span className="font-semibold">{scheduleToDelete.currentOrders}</span> order(s) have been placed
+                            {scheduleToDelete.maxOrders && (
+                              <> out of {scheduleToDelete.maxOrders} maximum</>
+                            )}
+                            .
+                          </p>
+                          <p className="text-amber-600 dark:text-amber-400 text-xs mt-2">
+                            Removing this schedule will not automatically cancel existing orders. 
+                            You should contact affected customers.
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          No orders have been placed for this date yet.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={deletingSchedule}>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={handleConfirmDeleteSchedule}
+                disabled={deletingSchedule}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              >
+                {deletingSchedule ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Removing...
+                  </>
+                ) : (
+                  "Remove Schedule"
+                )}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
         {loading ? (
           <div className="flex justify-center py-12">
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -540,17 +633,25 @@ export default function MenusPage() {
                       {/* Scheduled dates */}
                       {menuSchedules.length > 0 && (
                         <div className="mb-3 p-2 bg-muted/50 rounded-lg">
-                          <p className="text-xs font-medium text-muted-foreground mb-1">Scheduled for:</p>
+                          <p className="text-xs font-medium text-muted-foreground mb-1">Scheduled for (click to remove):</p>
                           <div className="flex flex-wrap gap-1">
                             {menuSchedules.slice(0, 3).map((schedule) => (
                               <Badge 
                                 key={schedule.id} 
                                 variant="outline" 
-                                className="text-xs cursor-pointer hover:bg-destructive/10"
-                                onClick={() => handleDeleteSchedule(schedule.id)}
+                                className={`text-xs cursor-pointer transition-colors ${
+                                  schedule.currentOrders > 0 
+                                    ? "hover:bg-amber-100 dark:hover:bg-amber-900/30 border-amber-300 dark:border-amber-700" 
+                                    : "hover:bg-destructive/10"
+                                }`}
+                                onClick={() => handleScheduleClick(schedule)}
                               >
                                 {format(new Date(schedule.availableDate), "MMM d")}
-                                {schedule.maxOrders && ` (${schedule.currentOrders}/${schedule.maxOrders})`}
+                                {schedule.currentOrders > 0 && (
+                                  <span className="ml-1 text-amber-600 dark:text-amber-400">
+                                    ({schedule.currentOrders}{schedule.maxOrders ? `/${schedule.maxOrders}` : ""})
+                                  </span>
+                                )}
                               </Badge>
                             ))}
                             {menuSchedules.length > 3 && (

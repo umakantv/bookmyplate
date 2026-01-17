@@ -7,6 +7,7 @@ import { MenuEntity } from '@/entities/Menu';
 import { KitchenEntity } from '@/entities/Kitchen';
 import { AddressEntity } from '@/entities/Address';
 import { UserEntity } from '@/entities/User';
+import { MenuScheduleEntity } from '@/entities/MenuSchedule';
 
 export async function GET(request: NextRequest) {
   try {
@@ -127,7 +128,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { kitchenId, addressId, scheduledFor, items } = body;
+    const { kitchenId, addressId, scheduledFor, scheduleId, items } = body;
 
     if (!kitchenId || !addressId || !scheduledFor || !items || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json(
@@ -140,6 +141,41 @@ export async function POST(request: NextRequest) {
     const orderRepository = dataSource.getRepository(OrderEntity);
     const orderItemRepository = dataSource.getRepository(OrderItemEntity);
     const menuRepository = dataSource.getRepository(MenuEntity);
+    const scheduleRepository = dataSource.getRepository(MenuScheduleEntity);
+
+    // Validate schedule if provided
+    let schedule: MenuScheduleEntity | null = null;
+    if (scheduleId) {
+      schedule = await scheduleRepository.findOne({ where: { id: scheduleId } });
+      if (!schedule) {
+        return NextResponse.json(
+          { success: false, error: 'Menu schedule not found' },
+          { status: 400 }
+        );
+      }
+
+      // Check if schedule is active
+      if (!schedule.isActive) {
+        return NextResponse.json(
+          { success: false, error: 'This menu is no longer available for pre-order' },
+          { status: 400 }
+        );
+      }
+
+      // Calculate total quantity for this order
+      const totalQuantity = items.reduce((sum: number, item: { menuId: string; quantity: number }) => sum + item.quantity, 0);
+
+      // Check if slots are available
+      if (schedule.maxOrders !== null && schedule.maxOrders !== undefined) {
+        const slotsRemaining = schedule.maxOrders - schedule.currentOrders;
+        if (totalQuantity > slotsRemaining) {
+          return NextResponse.json(
+            { success: false, error: `Only ${slotsRemaining} slot(s) remaining for this menu` },
+            { status: 400 }
+          );
+        }
+      }
+    }
 
     // Validate and calculate total
     let totalAmount = 0;
@@ -191,6 +227,13 @@ export async function POST(request: NextRequest) {
     );
 
     await orderItemRepository.save(savedItems);
+
+    // Update the schedule's current orders count
+    if (schedule) {
+      const totalQuantity = items.reduce((sum: number, item: { menuId: string; quantity: number }) => sum + item.quantity, 0);
+      schedule.currentOrders += totalQuantity;
+      await scheduleRepository.save(schedule);
+    }
 
     // Fetch the saved order with relations
     const savedOrder = await orderRepository.findOne({

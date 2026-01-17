@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDataSource } from '@/lib/database';
+import { getCurrentUser } from '@/lib/auth';
 import { MenuScheduleEntity } from '@/entities/MenuSchedule';
 import { MenuEntity } from '@/entities/Menu';
 import { MenuImageEntity } from '@/entities/MenuImage';
@@ -7,6 +8,9 @@ import { KitchenEntity } from '@/entities/Kitchen';
 import { KitchenDeliveryLocationEntity } from '@/entities/KitchenDeliveryLocation';
 import { AddressEntity } from '@/entities/Address';
 import { ReviewEntity } from '@/entities/Review';
+import { OrderEntity } from '@/entities/Order';
+import { OrderItemEntity } from '@/entities/OrderItem';
+import { In } from 'typeorm';
 
 // Calculate distance between two coordinates in km using Haversine formula
 function getDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -41,14 +45,18 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // Get current user for checking their existing orders
+    const user = await getCurrentUser();
+
     const dataSource = await getDataSource();
     const scheduleRepository = dataSource.getRepository(MenuScheduleEntity);
-    const menuRepository = dataSource.getRepository(MenuEntity);
     const menuImageRepository = dataSource.getRepository(MenuImageEntity);
     const kitchenRepository = dataSource.getRepository(KitchenEntity);
     const deliveryLocationRepository = dataSource.getRepository(KitchenDeliveryLocationEntity);
     const addressRepository = dataSource.getRepository(AddressEntity);
     const reviewRepository = dataSource.getRepository(ReviewEntity);
+    const orderRepository = dataSource.getRepository(OrderEntity);
+    const orderItemRepository = dataSource.getRepository(OrderItemEntity);
 
     // Get user's address if provided
     let userAddress: AddressEntity | null = null;
@@ -81,6 +89,56 @@ export async function GET(request: NextRequest) {
     );
 
     const schedules = await queryBuilder.getMany();
+
+    // Get user's existing orders for this date if logged in
+    let userOrdersMap: Map<string, { orderId: string; quantity: number; canCancel: boolean }> = new Map();
+    if (user) {
+      // Get all orders for this user on the selected date that are not cancelled
+      const userOrders = await orderRepository.find({
+        where: {
+          userId: user.id,
+          status: In(['pending', 'confirmed', 'preparing']),
+        },
+      });
+
+      // Filter orders for the selected date
+      const ordersForDate = userOrders.filter(order => {
+        const orderDate = new Date(order.scheduledFor).toISOString().split('T')[0];
+        return orderDate === date;
+      });
+
+      // Get order items for these orders
+      if (ordersForDate.length > 0) {
+        const orderIds = ordersForDate.map(o => o.id);
+        const orderItems = await orderItemRepository.find({
+          where: { orderId: In(orderIds) },
+        });
+
+        // Build a map of menuId -> { orderId, quantity, canCancel }
+        for (const item of orderItems) {
+          const order = ordersForDate.find(o => o.id === item.orderId);
+          if (order) {
+            // Check if order can be cancelled (before midnight of the day before)
+            const scheduledDate = new Date(order.scheduledFor);
+            const cancelDeadline = new Date(scheduledDate);
+            cancelDeadline.setDate(cancelDeadline.getDate() - 1);
+            cancelDeadline.setHours(23, 59, 59, 999);
+            const canCancel = new Date() <= cancelDeadline;
+
+            const existing = userOrdersMap.get(item.menuId);
+            if (existing) {
+              existing.quantity += item.quantity;
+            } else {
+              userOrdersMap.set(item.menuId, {
+                orderId: order.id,
+                quantity: item.quantity,
+                canCancel,
+              });
+            }
+          }
+        }
+      }
+    }
 
     // Get all relevant data
     const results = await Promise.all(
@@ -132,12 +190,20 @@ export async function GET(request: NextRequest) {
           .where('review.kitchenId = :kitchenId', { kitchenId: kitchen.id })
           .getRawOne();
 
+        // Get user's pre-ordered quantity for this menu
+        const userOrder = userOrdersMap.get(menu.id);
+
         return {
           scheduleId: schedule.id,
           availableDate: schedule.availableDate,
           maxOrders: schedule.maxOrders,
           currentOrders: schedule.currentOrders,
           slotsRemaining: schedule.maxOrders ? schedule.maxOrders - schedule.currentOrders : null,
+          userPreOrder: userOrder ? {
+            orderId: userOrder.orderId,
+            quantity: userOrder.quantity,
+            canCancel: userOrder.canCancel,
+          } : null,
           menu: {
             id: menu.id,
             name: menu.name,

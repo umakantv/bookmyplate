@@ -101,3 +101,15 @@
 .animate-fade-in {
   animation: fade-in 0.3s ease-out;
 }
+
+/* Safe area for mobile navigation */
+.safe-area-inset-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0);
+}
+
+/* Add padding to main content when bottom nav is present */
+@media (max-width: 767px) {
+  main {
+    padding-bottom: 5rem !important;
+  }
+}

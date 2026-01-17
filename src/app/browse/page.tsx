@@ -52,12 +52,19 @@ interface Address {
   isDefault: boolean;
 }
 
+interface UserPreOrder {
+  orderId: string;
+  quantity: number;
+  canCancel: boolean;
+}
+
 interface BrowseMenu {
   scheduleId: string;
   availableDate: string;
   maxOrders?: number;
   currentOrders: number;
   slotsRemaining?: number | null;
+  userPreOrder?: UserPreOrder | null;
   menu: {
     id: string;
     name: string;
@@ -193,9 +200,9 @@ export default function BrowsePage() {
     );
   };
 
-  const handleOrder = (menu: BrowseMenu) => {
-    toast.info("Pre-order functionality coming soon!");
-    // TODO: Implement order flow
+  const handleOrderSuccess = () => {
+    // Refresh the menu list after a successful order
+    fetchMenus();
   };
 
   if (authLoading) {
@@ -401,7 +408,7 @@ export default function BrowsePage() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ delay: 0.2 }}
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
             >
               {menus.map((menu, index) => (
                 <motion.div
@@ -410,7 +417,11 @@ export default function BrowsePage() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: index * 0.05 }}
                 >
-                  <BrowseMenuCard menu={menu} onOrder={() => handleOrder(menu)} />
+                  <BrowseMenuCard 
+                    menu={menu} 
+                    addressId={selectedAddress?.id}
+                    onOrderSuccess={handleOrderSuccess}
+                  />
                 </motion.div>
               ))}
             </motion.div>

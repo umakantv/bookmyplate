@@ -4,6 +4,7 @@ import { getDataSource } from '@/lib/database';
 import { OrderEntity, OrderStatus } from '@/entities/Order';
 import { OrderItemEntity } from '@/entities/OrderItem';
 import { MenuEntity } from '@/entities/Menu';
+import { MenuScheduleEntity } from '@/entities/MenuSchedule';
 import { KitchenEntity } from '@/entities/Kitchen';
 import { AddressEntity } from '@/entities/Address';
 import { UserEntity } from '@/entities/User';
@@ -87,6 +88,13 @@ export async function GET(
       where: { id: order.userId },
     });
 
+    // Calculate if order can be cancelled (before midnight of day before)
+    const scheduledDate = new Date(order.scheduledFor);
+    const cancelDeadline = new Date(scheduledDate);
+    cancelDeadline.setDate(cancelDeadline.getDate() - 1);
+    cancelDeadline.setHours(23, 59, 59, 999);
+    const canCancel = order.status !== 'cancelled' && order.status !== 'delivered' && new Date() <= cancelDeadline;
+
     return NextResponse.json({
       success: true,
       data: {
@@ -95,6 +103,7 @@ export async function GET(
         kitchen,
         address,
         user: orderUser,
+        canCancel,
       },
     });
   } catch (error) {
@@ -140,6 +149,8 @@ export async function PATCH(
 
     const dataSource = await getDataSource();
     const orderRepository = dataSource.getRepository(OrderEntity);
+    const orderItemRepository = dataSource.getRepository(OrderItemEntity);
+    const menuScheduleRepository = dataSource.getRepository(MenuScheduleEntity);
 
     const order = await orderRepository.findOne({ where: { id } });
 
@@ -165,6 +176,19 @@ export async function PATCH(
           { status: 403 }
         );
       }
+
+      // Check if cancellation is allowed (before midnight of day before scheduled delivery)
+      const scheduledDate = new Date(order.scheduledFor);
+      const cancelDeadline = new Date(scheduledDate);
+      cancelDeadline.setDate(cancelDeadline.getDate() - 1);
+      cancelDeadline.setHours(23, 59, 59, 999);
+      
+      if (new Date() > cancelDeadline) {
+        return NextResponse.json(
+          { success: false, error: 'Orders can only be cancelled before midnight of the day before delivery' },
+          { status: 400 }
+        );
+      }
     }
 
     if (user.role === 'kitchen') {
@@ -180,6 +204,33 @@ export async function PATCH(
       }
     }
 
+    // If cancelling, update the menu schedule's currentOrders
+    if (status === 'cancelled' && order.status !== 'cancelled') {
+      // Get order items to calculate total quantity
+      const orderItems = await orderItemRepository.find({
+        where: { orderId: order.id },
+      });
+
+      const totalQuantity = orderItems.reduce((sum, item) => sum + item.quantity, 0);
+
+      // Find the menu schedule for the same date and menu
+      const orderDate = new Date(order.scheduledFor).toISOString().split('T')[0];
+      
+      for (const item of orderItems) {
+        const schedule = await menuScheduleRepository.findOne({
+          where: {
+            menuId: item.menuId,
+            availableDate: orderDate,
+          },
+        });
+
+        if (schedule) {
+          schedule.currentOrders = Math.max(0, schedule.currentOrders - item.quantity);
+          await menuScheduleRepository.save(schedule);
+        }
+      }
+    }
+
     await orderRepository.update({ id }, { status });
 
     const updatedOrder = await orderRepository.findOne({
@@ -187,7 +238,6 @@ export async function PATCH(
     });
 
     // Fetch related data
-    const orderItemRepository = dataSource.getRepository(OrderItemEntity);
     const menuRepository = dataSource.getRepository(MenuEntity);
     const addressRepository = dataSource.getRepository(AddressEntity);
     const kitchenRepo = dataSource.getRepository(KitchenEntity);
