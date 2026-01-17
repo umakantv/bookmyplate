@@ -3,11 +3,25 @@ import { getCurrentUser } from '@/lib/auth';
 import { getDataSource } from '@/lib/database';
 import { OrderEntity } from '@/entities/Order';
 import { OrderItemEntity } from '@/entities/OrderItem';
-import { MenuEntity } from '@/entities/Menu';
+import { MenuEntity, DEFAULT_CUTOFF_TIMES, MealType } from '@/entities/Menu';
 import { MenuScheduleEntity } from '@/entities/MenuSchedule';
 import { KitchenEntity } from '@/entities/Kitchen';
 import { AddressEntity } from '@/entities/Address';
 import { UserEntity } from '@/entities/User';
+
+// Check if cancellation is allowed based on cutoff time
+function canCancelOrder(scheduledFor: Date, mealType: MealType, cutoffTime?: string): boolean {
+  const now = new Date();
+  const scheduleDate = new Date(scheduledFor);
+  
+  const effectiveCutoff = cutoffTime || DEFAULT_CUTOFF_TIMES[mealType] || '10:00';
+  const [hours, minutes] = effectiveCutoff.split(':').map(Number);
+  
+  const cutoffDateTime = new Date(scheduleDate);
+  cutoffDateTime.setHours(hours, minutes, 0, 0);
+  
+  return now < cutoffDateTime;
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -87,12 +101,25 @@ export async function GET(request: NextRequest) {
           where: { id: order.userId },
         });
 
+        // Check if cancellation is allowed
+        let canCancel = false;
+        if (order.status === 'pending' || order.status === 'confirmed') {
+          const firstItem = items[0];
+          if (firstItem) {
+            const menu = await menuRepository.findOne({ where: { id: firstItem.menuId } });
+            if (menu) {
+              canCancel = canCancelOrder(order.scheduledFor, menu.mealType as MealType, menu.cutoffTime);
+            }
+          }
+        }
+
         return {
           ...order,
           items: itemsWithMenu,
           kitchen,
           address,
           user: orderUser ? { name: orderUser.name, phone: orderUser.phone } : null,
+          canCancel,
         };
       })
     );
@@ -198,6 +225,21 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+      
+      // Check cutoff time
+      const effectiveCutoff = menu.cutoffTime || DEFAULT_CUTOFF_TIMES[menu.mealType as MealType] || '10:00';
+      const [hours, minutes] = effectiveCutoff.split(':').map(Number);
+      const scheduleDate = new Date(scheduledFor);
+      const cutoffDateTime = new Date(scheduleDate);
+      cutoffDateTime.setHours(hours, minutes, 0, 0);
+      
+      if (new Date() >= cutoffDateTime) {
+        return NextResponse.json(
+          { success: false, error: `Orders for this menu must be placed before ${effectiveCutoff}` },
+          { status: 400 }
+        );
+      }
+      
       const itemTotal = menu.price * item.quantity;
       totalAmount += itemTotal;
       orderItems.push({

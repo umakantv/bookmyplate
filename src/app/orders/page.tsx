@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import { ShoppingBag, Clock, CheckCircle, XCircle, ChefHat, Loader2 } from "lucide-react";
+import { ShoppingBag, Clock, CheckCircle, XCircle, ChefHat, Loader2, AlertCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,6 +23,8 @@ interface OrderItem {
   menu: {
     id: string;
     name: string;
+    mealType: string;
+    cutoffTime?: string;
   };
 }
 
@@ -32,6 +34,7 @@ interface Order {
   totalAmount: number;
   scheduledFor: string;
   createdAt: string;
+  canCancel: boolean;
   kitchen: {
     id: string;
     title: string;
@@ -62,6 +65,7 @@ export default function OrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("all");
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -91,6 +95,7 @@ export default function OrdersPage() {
   };
 
   const handleCancelOrder = async (orderId: string) => {
+    setCancellingId(orderId);
     try {
       const response = await fetch(`/api/orders/${orderId}`, {
         method: "PATCH",
@@ -99,13 +104,15 @@ export default function OrdersPage() {
       });
       const data = await response.json();
       if (data.success) {
-        toast.success("Order cancelled");
+        toast.success("Order cancelled successfully");
         fetchOrders();
       } else {
         toast.error(data.error || "Failed to cancel order");
       }
     } catch (error) {
       toast.error("Failed to cancel order");
+    } finally {
+      setCancellingId(null);
     }
   };
 
@@ -174,6 +181,7 @@ export default function OrdersPage() {
                   {filteredOrders.map((order, index) => {
                     const status = statusConfig[order.status] || statusConfig.pending;
                     const StatusIcon = status.icon;
+                    const isActive = ["pending", "confirmed"].includes(order.status);
                     
                     return (
                       <motion.div
@@ -229,15 +237,35 @@ export default function OrdersPage() {
                               <span>{order.address.name} - {order.address.flatHouseNo}</span>
                             </div>
 
-                            {order.status === "pending" && (
-                              <div className="flex justify-end">
-                                <Button
-                                  variant="destructive"
-                                  size="sm"
-                                  onClick={() => handleCancelOrder(order.id)}
-                                >
-                                  Cancel Order
-                                </Button>
+                            {isActive && (
+                              <div className="flex items-center justify-between pt-2 border-t">
+                                {order.canCancel ? (
+                                  <div className="flex items-center gap-2">
+                                    <Button
+                                      variant="destructive"
+                                      size="sm"
+                                      onClick={() => handleCancelOrder(order.id)}
+                                      disabled={cancellingId === order.id}
+                                    >
+                                      {cancellingId === order.id ? (
+                                        <>
+                                          <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                                          Cancelling...
+                                        </>
+                                      ) : (
+                                        "Cancel Order"
+                                      )}
+                                    </Button>
+                                    <span className="text-xs text-muted-foreground">
+                                      Cancel before cutoff time
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                                    <AlertCircle className="h-4 w-4" />
+                                    <span>Cancellation window has passed</span>
+                                  </div>
+                                )}
                               </div>
                             )}
                           </CardContent>

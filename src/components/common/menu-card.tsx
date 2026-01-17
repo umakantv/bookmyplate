@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
   Star, 
@@ -17,7 +17,8 @@ import {
   MapPin,
   ExternalLink,
   Loader2,
-  MessageCircle
+  ShoppingBag,
+  Info
 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import Link from "next/link";
@@ -32,7 +33,14 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
-import { formatCurrency, formatRelativeTime, getInitials } from "@/lib/utils";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { formatCurrency } from "@/lib/utils";
 
 interface MenuImage {
   id: string;
@@ -152,14 +160,6 @@ export const mealTypeConfig = {
   dinner: { icon: Moon, label: "Dinner", color: "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400" },
 };
 
-interface Review {
-  id: string;
-  rating: number;
-  comment?: string;
-  createdAt: string;
-  user: { name?: string; profilePicture?: string } | null;
-}
-
 export interface BrowseMenu {
   scheduleId: string;
   availableDate: string;
@@ -203,10 +203,10 @@ export function BrowseMenuCard({ menu, onClick }: BrowseMenuCardProps) {
       onClick={onClick}
       className="cursor-pointer"
     >
-      <Card className="overflow-hidden h-full flex flex-col hover:shadow-lg transition-shadow">
-        {/* Thumbnail */}
+      <Card className="overflow-hidden h-full flex flex-col hover:shadow-lg transition-shadow rounded-none border-0 border-b border-r">
+        {/* Thumbnail - Fixed to top with no gap */}
         <div className="relative">
-          <div className="aspect-[16/10] overflow-hidden">
+          <div className="aspect-[16/10]">
             <img
               src={thumbnailUrl}
               alt={menu.menu.name}
@@ -221,8 +221,17 @@ export function BrowseMenuCard({ menu, onClick }: BrowseMenuCardProps) {
             <MealIcon className="h-3 w-3 mr-1" />
             {mealConfig?.label}
           </Badge>
-          {/* Slots Remaining Badge */}
-          {menu.slotsRemaining !== null && menu.slotsRemaining !== undefined && (
+          {/* Pre-ordered count Badge */}
+          {menu.currentOrders > 0 && (
+            <Badge 
+              className="absolute top-2 right-2 bg-green-500/90 text-white border-0"
+            >
+              <ShoppingBag className="h-3 w-3 mr-1" />
+              {menu.currentOrders} ordered
+            </Badge>
+          )}
+          {/* Slots Remaining Badge - show only if has max */}
+          {menu.slotsRemaining !== null && menu.slotsRemaining !== undefined && menu.currentOrders === 0 && (
             <Badge 
               className="absolute top-2 right-2 bg-background/90"
               variant="outline"
@@ -281,6 +290,8 @@ interface MenuDetailDialogProps {
   onOpenChange: (open: boolean) => void;
   menu: BrowseMenu | null;
   addressId: string;
+  availableDates?: { scheduleId: string; date: string; slotsRemaining?: number | null }[];
+  onDateChange?: (scheduleId: string) => void;
   onOrderSuccess?: () => void;
 }
 
@@ -289,38 +300,27 @@ export function MenuDetailDialog({
   onOpenChange, 
   menu, 
   addressId,
+  availableDates = [],
+  onDateChange,
   onOrderSuccess 
 }: MenuDetailDialogProps) {
   const [quantity, setQuantity] = useState(1);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [reviews, setReviews] = useState<Review[]>([]);
-  const [loadingReviews, setLoadingReviews] = useState(false);
-
-  // Fetch kitchen reviews when dialog opens
-  const fetchKitchenReviews = async (kitchenId: string) => {
-    setLoadingReviews(true);
-    try {
-      const response = await fetch(`/api/kitchens/${kitchenId}`);
-      const data = await response.json();
-      if (data.success && data.data.reviews) {
-        setReviews(data.data.reviews);
-      }
-    } catch (error) {
-      console.error("Failed to fetch reviews:", error);
-    } finally {
-      setLoadingReviews(false);
-    }
-  };
+  const [selectedScheduleId, setSelectedScheduleId] = useState<string>("");
 
   // Reset state when dialog opens/closes
-  const handleOpenChange = (isOpen: boolean) => {
-    if (isOpen && menu) {
+  useEffect(() => {
+    if (open && menu) {
       setQuantity(1);
       setCurrentImageIndex(0);
-      fetchKitchenReviews(menu.kitchen.id);
+      setSelectedScheduleId(menu.scheduleId);
     }
-    onOpenChange(isOpen);
+  }, [open, menu]);
+
+  const handleDateChange = (scheduleId: string) => {
+    setSelectedScheduleId(scheduleId);
+    onDateChange?.(scheduleId);
   };
 
   const handleSendPreOrder = async () => {
@@ -334,7 +334,7 @@ export function MenuDetailDialog({
         body: JSON.stringify({
           kitchenId: menu.kitchen.id,
           addressId,
-          scheduleId: menu.scheduleId,
+          scheduleId: selectedScheduleId || menu.scheduleId,
           scheduledFor: menu.availableDate,
           items: [{ menuId: menu.menu.id, quantity }],
         }),
@@ -369,16 +369,16 @@ export function MenuDetailDialog({
     : 99;
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent 
-        className="max-w-3xl h-[90vh] max-h-[800px] p-0 overflow-hidden"
+        className="w-[95vw] max-w-2xl max-h-[90vh] p-0 overflow-hidden"
         showCloseButton={false}
       >
         <DialogTitle className="sr-only">{menu.menu.name}</DialogTitle>
         <AnimatePresence>
           {open && (
             <motion.div 
-              className="h-full flex flex-col"
+              className="flex flex-col max-h-[90vh]"
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
@@ -388,17 +388,17 @@ export function MenuDetailDialog({
               <Button
                 variant="ghost"
                 size="icon"
-                className="absolute top-3 right-3 z-20 bg-background/80 backdrop-blur-sm hover:bg-background rounded-full"
+                className="absolute top-2 right-2 z-20 bg-background/80 backdrop-blur-sm hover:bg-background rounded-full h-8 w-8"
                 onClick={() => onOpenChange(false)}
               >
-                <X className="h-5 w-5" />
+                <X className="h-4 w-4" />
               </Button>
 
-              <ScrollArea className="flex-1">
-                <div className="grid md:grid-cols-2 gap-0">
+              <ScrollArea className="flex-1 overflow-auto">
+                <div className="flex flex-col md:grid md:grid-cols-2">
                   {/* Image Gallery Section */}
                   <div className="relative bg-muted">
-                    <div className="aspect-square md:aspect-auto md:h-[400px] overflow-hidden">
+                    <div className="aspect-square md:aspect-[4/3]">
                       <img
                         src={images[currentImageIndex].imageUrl}
                         alt={menu.menu.name}
@@ -408,7 +408,7 @@ export function MenuDetailDialog({
                     
                     {/* Image Navigation Dots */}
                     {images.length > 1 && (
-                      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-2">
+                      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex gap-2">
                         {images.map((_, index) => (
                           <button
                             key={index}
@@ -430,7 +430,7 @@ export function MenuDetailDialog({
                           <button
                             key={img.id}
                             onClick={() => setCurrentImageIndex(index)}
-                            className={`w-16 h-16 rounded-md overflow-hidden border-2 transition-colors ${
+                            className={`w-12 h-12 rounded overflow-hidden border-2 transition-colors ${
                               index === currentImageIndex 
                                 ? "border-primary" 
                                 : "border-transparent hover:border-muted-foreground/50"
@@ -448,10 +448,10 @@ export function MenuDetailDialog({
                   </div>
 
                   {/* Content Section */}
-                  <div className="p-6 flex flex-col">
+                  <div className="p-4 md:p-5 flex flex-col">
                     {/* Meal Type Badge */}
                     <Badge 
-                      className={`w-fit mb-3 ${mealConfig?.color || ""}`}
+                      className={`w-fit mb-2 ${mealConfig?.color || ""}`}
                       variant="secondary"
                     >
                       <MealIcon className="h-3 w-3 mr-1" />
@@ -459,176 +459,145 @@ export function MenuDetailDialog({
                     </Badge>
 
                     {/* Title */}
-                    <h2 className="text-2xl font-bold mb-2">{menu.menu.name}</h2>
+                    <h2 className="text-xl md:text-2xl font-bold mb-2">{menu.menu.name}</h2>
 
                     {/* Price */}
-                    <p className="text-3xl font-bold text-primary mb-4">
+                    <p className="text-2xl md:text-3xl font-bold text-primary mb-3">
                       {formatCurrency(menu.menu.price)}
                     </p>
 
-                    {/* Date */}
-                    <div className="flex items-center gap-2 text-muted-foreground mb-4">
-                      <Calendar className="h-4 w-4" />
-                      <span>{formattedDate}</span>
+                    {/* Date Selection */}
+                    <div className="mb-3">
+                      <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
+                        <Calendar className="h-4 w-4" />
+                        <span className="font-medium">Delivery Date</span>
+                      </div>
+                      {availableDates.length > 1 ? (
+                        <Select value={selectedScheduleId} onValueChange={handleDateChange}>
+                          <SelectTrigger className="w-full">
+                            <SelectValue placeholder="Select date" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {availableDates.map((d) => (
+                              <SelectItem key={d.scheduleId} value={d.scheduleId}>
+                                {format(parseISO(d.date), "EEE, MMM d, yyyy")}
+                                {d.slotsRemaining !== null && d.slotsRemaining !== undefined && (
+                                  <span className="text-muted-foreground ml-2">
+                                    ({d.slotsRemaining} left)
+                                  </span>
+                                )}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <p className="text-sm font-medium">{formattedDate}</p>
+                      )}
+                      <p className="text-xs text-muted-foreground mt-1 flex items-start gap-1">
+                        <Info className="h-3 w-3 mt-0.5 shrink-0" />
+                        This menu is available only on dates scheduled by the kitchen owner.
+                      </p>
                     </div>
 
                     {/* Description */}
                     {menu.menu.description && (
-                      <p className="text-muted-foreground mb-4">
+                      <p className="text-sm text-muted-foreground mb-3">
                         {menu.menu.description}
                       </p>
                     )}
 
-                    {/* Slots Remaining */}
-                    {menu.slotsRemaining !== null && menu.slotsRemaining !== undefined && (
-                      <div className="flex items-center gap-2 mb-4">
+                    {/* Order Stats */}
+                    <div className="flex flex-wrap items-center gap-2 mb-3">
+                      {menu.currentOrders > 0 && (
+                        <Badge variant="secondary" className="gap-1 bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">
+                          <ShoppingBag className="h-3 w-3" />
+                          {menu.currentOrders} pre-ordered
+                        </Badge>
+                      )}
+                      {menu.slotsRemaining !== null && menu.slotsRemaining !== undefined && (
                         <Badge variant="outline" className="gap-1">
                           <Users className="h-3 w-3" />
-                          {menu.slotsRemaining} slots remaining
+                          {menu.slotsRemaining} slots left
                         </Badge>
-                      </div>
-                    )}
+                      )}
+                    </div>
 
-                    <Separator className="my-4" />
+                    <Separator className="my-3" />
 
                     {/* Kitchen Info */}
-                    <div className="mb-4">
-                      <h3 className="text-sm font-medium text-muted-foreground mb-2">
+                    <div>
+                      <h3 className="text-xs font-medium text-muted-foreground mb-2">
                         Prepared by
                       </h3>
                       <Link 
                         href={`/kitchen/${menu.kitchen.id}`}
-                        className="group flex items-center gap-3 p-3 rounded-lg bg-muted/50 hover:bg-muted transition-colors"
+                        className="group flex items-center gap-2 p-2 rounded-lg bg-muted/50 hover:bg-muted transition-colors"
                         onClick={() => onOpenChange(false)}
                       >
-                        <Avatar className="h-12 w-12">
+                        <Avatar className="h-10 w-10">
                           <AvatarImage src={menu.kitchen.profilePicture} />
                           <AvatarFallback>
-                            <ChefHat className="h-6 w-6" />
+                            <ChefHat className="h-5 w-5" />
                           </AvatarFallback>
                         </Avatar>
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold group-hover:text-primary transition-colors">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1">
+                            <span className="font-semibold text-sm group-hover:text-primary transition-colors truncate">
                               {menu.kitchen.title}
                             </span>
-                            <ExternalLink className="h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                            <ExternalLink className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                           </div>
-                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                            <MapPin className="h-3 w-3" />
-                            <span>{menu.kitchen.region}, {menu.kitchen.city}</span>
+                          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <MapPin className="h-3 w-3 shrink-0" />
+                            <span className="truncate">{menu.kitchen.region}, {menu.kitchen.city}</span>
                           </div>
                         </div>
                         {menu.kitchen.avgRating > 0 && (
-                          <div className="flex items-center gap-1">
-                            <Star className="h-4 w-4 fill-yellow-400 text-yellow-400" />
-                            <span className="font-medium">{menu.kitchen.avgRating.toFixed(1)}</span>
-                            <span className="text-xs text-muted-foreground">
-                              ({menu.kitchen.reviewCount})
-                            </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <Star className="h-3.5 w-3.5 fill-yellow-400 text-yellow-400" />
+                            <span className="font-medium text-sm">{menu.kitchen.avgRating.toFixed(1)}</span>
                           </div>
                         )}
                       </Link>
-                    </div>
-
-                    {/* Reviews Section */}
-                    <div className="mb-4">
-                      <h3 className="text-sm font-medium text-muted-foreground mb-2 flex items-center gap-2">
-                        <MessageCircle className="h-4 w-4" />
-                        Kitchen Reviews
-                      </h3>
-                      
-                      {loadingReviews ? (
-                        <div className="flex items-center justify-center py-4">
-                          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                        </div>
-                      ) : reviews.length === 0 ? (
-                        <p className="text-sm text-muted-foreground py-2">
-                          No reviews yet for this kitchen.
-                        </p>
-                      ) : (
-                        <div className="space-y-3 max-h-48 overflow-y-auto pr-2">
-                          {reviews.slice(0, 5).map((review) => (
-                            <div 
-                              key={review.id} 
-                              className="flex items-start gap-2 p-2 rounded-md bg-muted/30"
-                            >
-                              <Avatar className="h-8 w-8">
-                                <AvatarImage src={review.user?.profilePicture} />
-                                <AvatarFallback className="text-xs">
-                                  {getInitials(review.user?.name || "A")}
-                                </AvatarFallback>
-                              </Avatar>
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-sm font-medium truncate">
-                                    {review.user?.name || "Anonymous"}
-                                  </span>
-                                  <span className="text-xs text-muted-foreground shrink-0">
-                                    {formatRelativeTime(review.createdAt)}
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-0.5 my-0.5">
-                                  {Array.from({ length: 5 }).map((_, i) => (
-                                    <Star
-                                      key={i}
-                                      className={`h-3 w-3 ${
-                                        i < review.rating
-                                          ? "fill-yellow-400 text-yellow-400"
-                                          : "text-muted-foreground/30"
-                                      }`}
-                                    />
-                                  ))}
-                                </div>
-                                {review.comment && (
-                                  <p className="text-xs text-muted-foreground line-clamp-2">
-                                    {review.comment}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
                     </div>
                   </div>
                 </div>
               </ScrollArea>
 
-              {/* Fixed Bottom Order Section */}
-              <div className="border-t bg-background p-4">
-                <div className="flex items-center justify-between gap-4">
+              {/* Fixed Bottom Order Section - Responsive */}
+              <div className="border-t bg-background p-3 md:p-4 shrink-0">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                   {/* Quantity Selector */}
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center justify-between sm:justify-start gap-3">
                     <span className="text-sm font-medium">Quantity:</span>
-                    <div className="flex items-center gap-1 bg-muted rounded-lg">
+                    <div className="flex items-center bg-muted rounded-lg">
                       <Button
                         type="button"
                         variant="ghost"
-                        size="icon"
-                        className="h-9 w-9"
+                        size="sm"
+                        className="h-10 w-10 p-0"
                         onClick={() => setQuantity(Math.max(1, quantity - 1))}
                         disabled={quantity <= 1}
                       >
-                        <Minus className="h-4 w-4" />
+                        <Minus className="h-5 w-5" />
                       </Button>
-                      <span className="w-10 text-center font-medium">{quantity}</span>
+                      <span className="w-12 text-center font-semibold text-lg">{quantity}</span>
                       <Button
                         type="button"
                         variant="ghost"
-                        size="icon"
-                        className="h-9 w-9"
+                        size="sm"
+                        className="h-10 w-10 p-0"
                         onClick={() => setQuantity(Math.min(maxQuantity, quantity + 1))}
                         disabled={quantity >= maxQuantity}
                       >
-                        <Plus className="h-4 w-4" />
+                        <Plus className="h-5 w-5" />
                       </Button>
                     </div>
                   </div>
 
                   {/* Total and Order Button */}
-                  <div className="flex items-center gap-4">
-                    <div className="text-right">
+                  <div className="flex items-center justify-between sm:justify-end gap-3 sm:flex-1">
+                    <div className="text-left sm:text-right">
                       <p className="text-xs text-muted-foreground">Total</p>
                       <p className="text-xl font-bold text-primary">
                         {formatCurrency(totalPrice)}
@@ -637,9 +606,9 @@ export function MenuDetailDialog({
                     <Button
                       type="button"
                       size="lg"
-                      className="px-8"
+                      className="px-6 sm:px-8"
                       onClick={handleSendPreOrder}
-                      disabled={loading || !addressId}
+                      disabled={loading || !addressId || maxQuantity === 0}
                     >
                       {loading ? (
                         <>

@@ -184,6 +184,16 @@ export default function BrowsePage() {
     return null;
   }
 
+  // Get available dates for selected menu (since we filter by date, only one date is available)
+  const getAvailableDates = () => {
+    if (!selectedMenu) return [];
+    return [{
+      scheduleId: selectedMenu.scheduleId,
+      date: selectedMenu.availableDate,
+      slotsRemaining: selectedMenu.slotsRemaining,
+    }];
+  };
+
   return (
     <div className="min-h-screen bg-background">
       <Header />
@@ -204,6 +214,7 @@ export default function BrowsePage() {
         onOpenChange={setShowMenuDetail}
         menu={selectedMenu}
         addressId={selectedAddress?.id || ""}
+        availableDates={getAvailableDates()}
         onOrderSuccess={handleOrderSuccess}
       />
 
@@ -392,7 +403,7 @@ export default function BrowsePage() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ delay: 0.2 }}
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-0"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
             >
               {menus.map((menu, index) => (
                 <motion.div

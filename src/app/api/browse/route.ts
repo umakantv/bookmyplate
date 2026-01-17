@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDataSource } from '@/lib/database';
 import { MenuScheduleEntity } from '@/entities/MenuSchedule';
-import { MenuEntity } from '@/entities/Menu';
+import { MenuEntity, DEFAULT_CUTOFF_TIMES, MealType } from '@/entities/Menu';
 import { MenuImageEntity } from '@/entities/MenuImage';
 import { KitchenEntity } from '@/entities/Kitchen';
 import { KitchenDeliveryLocationEntity } from '@/entities/KitchenDeliveryLocation';
@@ -21,6 +21,23 @@ function getDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): 
       Math.sin(dLon / 2);
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return R * c;
+}
+
+// Check if current time is before cutoff for a given date and meal type
+function isBeforeCutoff(scheduledDate: string, mealType: MealType, cutoffTime?: string): boolean {
+  const now = new Date();
+  const scheduleDate = new Date(scheduledDate);
+  
+  // Get the effective cutoff time (use default if not specified)
+  const effectiveCutoff = cutoffTime || DEFAULT_CUTOFF_TIMES[mealType] || '10:00';
+  const [hours, minutes] = effectiveCutoff.split(':').map(Number);
+  
+  // Create cutoff datetime for the scheduled date
+  const cutoffDateTime = new Date(scheduleDate);
+  cutoffDateTime.setHours(hours, minutes, 0, 0);
+  
+  // Orders are allowed if current time is before the cutoff
+  return now < cutoffDateTime;
 }
 
 export async function GET(request: NextRequest) {
@@ -87,6 +104,11 @@ export async function GET(request: NextRequest) {
       schedules.map(async (schedule) => {
         const menu = schedule.menu;
         
+        // Check cutoff time - skip menus that are past their cutoff
+        if (!isBeforeCutoff(schedule.availableDate, menu.mealType as MealType, menu.cutoffTime)) {
+          return null;
+        }
+        
         // Get kitchen
         const kitchen = await kitchenRepository.findOne({
           where: { id: menu.kitchenId },
@@ -132,12 +154,16 @@ export async function GET(request: NextRequest) {
           .where('review.kitchenId = :kitchenId', { kitchenId: kitchen.id })
           .getRawOne();
 
+        // Get effective cutoff time for display
+        const effectiveCutoffTime = menu.cutoffTime || DEFAULT_CUTOFF_TIMES[menu.mealType as MealType] || '10:00';
+
         return {
           scheduleId: schedule.id,
           availableDate: schedule.availableDate,
           maxOrders: schedule.maxOrders,
           currentOrders: schedule.currentOrders,
           slotsRemaining: schedule.maxOrders ? schedule.maxOrders - schedule.currentOrders : null,
+          cutoffTime: effectiveCutoffTime,
           menu: {
             id: menu.id,
             name: menu.name,

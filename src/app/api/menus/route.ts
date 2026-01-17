@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import { getDataSource } from '@/lib/database';
-import { MenuEntity } from '@/entities/Menu';
+import { MenuEntity, DEFAULT_CUTOFF_TIMES, MealType } from '@/entities/Menu';
 import { MenuImageEntity } from '@/entities/MenuImage';
 import { KitchenEntity } from '@/entities/Kitchen';
 
@@ -41,14 +41,18 @@ export async function GET(request: NextRequest) {
         order: { createdAt: 'DESC' },
       });
 
-      // Fetch images for each menu
+      // Fetch images for each menu and add effective cutoff time
       const menusWithImages = await Promise.all(
         menus.map(async (menu) => {
           const images = await menuImageRepository.find({
             where: { menuId: menu.id },
             order: { order: 'ASC' },
           });
-          return { ...menu, images };
+          return { 
+            ...menu, 
+            images, 
+            effectiveCutoffTime: menu.cutoffTime || DEFAULT_CUTOFF_TIMES[menu.mealType as MealType] || '10:00'
+          };
         })
       );
 
@@ -76,7 +80,11 @@ export async function GET(request: NextRequest) {
           where: { menuId: menu.id },
           order: { order: 'ASC' },
         });
-        return { ...menu, images };
+        return { 
+          ...menu, 
+          images,
+          effectiveCutoffTime: menu.cutoffTime || DEFAULT_CUTOFF_TIMES[menu.mealType as MealType] || '10:00'
+        };
       })
     );
 
@@ -111,7 +119,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { name, description, price, mealType, isAvailable, availableFrom, availableTo, images } = body;
+    const { name, description, price, mealType, cutoffTime, isAvailable, availableFrom, availableTo, images } = body;
 
     if (!name || price === undefined || !mealType) {
       return NextResponse.json(
@@ -126,6 +134,17 @@ export async function POST(request: NextRequest) {
         { success: false, error: 'Invalid meal type' },
         { status: 400 }
       );
+    }
+
+    // Validate cutoff time format if provided
+    if (cutoffTime) {
+      const timeRegex = /^([01]?[0-9]|2[0-3]):[0-5][0-9]$/;
+      if (!timeRegex.test(cutoffTime)) {
+        return NextResponse.json(
+          { success: false, error: 'Invalid cutoff time format. Use HH:mm (e.g., 10:00)' },
+          { status: 400 }
+        );
+      }
     }
 
     const dataSource = await getDataSource();
@@ -150,6 +169,7 @@ export async function POST(request: NextRequest) {
       description,
       price,
       mealType,
+      cutoffTime: cutoffTime || undefined, // Use default if not specified
       isAvailable: isAvailable !== undefined ? isAvailable : true,
       availableFrom: availableFrom ? new Date(availableFrom) : undefined,
       availableTo: availableTo ? new Date(availableTo) : undefined,
@@ -180,7 +200,11 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      data: { ...savedMenu, images: savedImages },
+      data: { 
+        ...savedMenu, 
+        images: savedImages,
+        effectiveCutoffTime: savedMenu?.cutoffTime || DEFAULT_CUTOFF_TIMES[mealType as MealType] || '10:00'
+      },
     });
   } catch (error) {
     console.error('Create menu error:', error);
