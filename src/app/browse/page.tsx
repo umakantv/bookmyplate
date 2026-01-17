@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { 
   Calendar as CalendarIcon, 
@@ -10,7 +10,6 @@ import {
   Moon, 
   ArrowUpDown, 
   UtensilsCrossed,
-  Loader2,
   X
 } from "lucide-react";
 import { format, addDays } from "date-fns";
@@ -30,7 +29,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Header } from "@/components/layout/header";
-import { BrowseMenuCard } from "@/components/common/menu-card";
+import { BrowseMenuCard, MenuDetailDialog, type BrowseMenu } from "@/components/common/menu-card";
 import { CardGridSkeleton } from "@/components/common/loading";
 import { EmptyState } from "@/components/common/empty-state";
 import { PhoneRequiredModal } from "@/components/common/phone-required-modal";
@@ -50,31 +49,6 @@ interface Address {
   latitude: number;
   longitude: number;
   isDefault: boolean;
-}
-
-interface BrowseMenu {
-  scheduleId: string;
-  availableDate: string;
-  maxOrders?: number;
-  currentOrders: number;
-  slotsRemaining?: number | null;
-  menu: {
-    id: string;
-    name: string;
-    description?: string;
-    price: number;
-    mealType: MealType;
-    images: { id: string; imageUrl: string }[];
-  };
-  kitchen: {
-    id: string;
-    title: string;
-    profilePicture?: string;
-    city: string;
-    region: string;
-    avgRating: number;
-    reviewCount: number;
-  };
 }
 
 const mealTypeOptions = [
@@ -100,8 +74,10 @@ export default function BrowsePage() {
   const [sortBy, setSortBy] = useState<string>("price");
   const [sortOrder, setSortOrder] = useState<string>("asc");
 
-  // Address dialog state
+  // Dialog states
   const [showAddressDialog, setShowAddressDialog] = useState(false);
+  const [selectedMenu, setSelectedMenu] = useState<BrowseMenu | null>(null);
+  const [showMenuDetail, setShowMenuDetail] = useState(false);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -193,9 +169,15 @@ export default function BrowsePage() {
     );
   };
 
-  const handleOrder = (menu: BrowseMenu) => {
-    toast.info("Pre-order functionality coming soon!");
-    // TODO: Implement order flow
+  const handleMenuClick = (menu: BrowseMenu) => {
+    setSelectedMenu(menu);
+    setShowMenuDetail(true);
+  };
+
+  const handleOrderSuccess = () => {
+    toast.success("Pre-order sent successfully! The kitchen will confirm your order soon.");
+    // Refresh menus to update slot counts
+    fetchMenus();
   };
 
   if (authLoading) {
@@ -214,6 +196,15 @@ export default function BrowsePage() {
         loading={loadingAddresses}
         onSelect={handleAddressSelect}
         onAddressCreated={fetchAddresses}
+      />
+
+      {/* Menu Detail Dialog */}
+      <MenuDetailDialog
+        open={showMenuDetail}
+        onOpenChange={setShowMenuDetail}
+        menu={selectedMenu}
+        addressId={selectedAddress?.id || ""}
+        onOrderSuccess={handleOrderSuccess}
       />
 
       <main className="container mx-auto px-4 py-8">
@@ -401,7 +392,7 @@ export default function BrowsePage() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ delay: 0.2 }}
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-0"
             >
               {menus.map((menu, index) => (
                 <motion.div
@@ -410,7 +401,10 @@ export default function BrowsePage() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: index * 0.05 }}
                 >
-                  <BrowseMenuCard menu={menu} onOrder={() => handleOrder(menu)} />
+                  <BrowseMenuCard 
+                    menu={menu} 
+                    onClick={() => handleMenuClick(menu)} 
+                  />
                 </motion.div>
               ))}
             </motion.div>

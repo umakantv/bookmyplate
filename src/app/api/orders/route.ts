@@ -4,6 +4,7 @@ import { getDataSource } from '@/lib/database';
 import { OrderEntity } from '@/entities/Order';
 import { OrderItemEntity } from '@/entities/OrderItem';
 import { MenuEntity } from '@/entities/Menu';
+import { MenuScheduleEntity } from '@/entities/MenuSchedule';
 import { KitchenEntity } from '@/entities/Kitchen';
 import { AddressEntity } from '@/entities/Address';
 import { UserEntity } from '@/entities/User';
@@ -127,7 +128,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { kitchenId, addressId, scheduledFor, items } = body;
+    const { kitchenId, addressId, scheduledFor, scheduleId, items } = body;
 
     if (!kitchenId || !addressId || !scheduledFor || !items || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json(
@@ -140,6 +141,44 @@ export async function POST(request: NextRequest) {
     const orderRepository = dataSource.getRepository(OrderEntity);
     const orderItemRepository = dataSource.getRepository(OrderItemEntity);
     const menuRepository = dataSource.getRepository(MenuEntity);
+    const scheduleRepository = dataSource.getRepository(MenuScheduleEntity);
+    const kitchenRepository = dataSource.getRepository(KitchenEntity);
+    const addressRepository = dataSource.getRepository(AddressEntity);
+
+    // Calculate total quantity for checking slot availability
+    const totalQuantity = items.reduce((sum: number, item: { quantity: number }) => sum + item.quantity, 0);
+
+    // If scheduleId is provided, validate and check availability
+    if (scheduleId) {
+      const schedule = await scheduleRepository.findOne({
+        where: { id: scheduleId },
+      });
+
+      if (!schedule) {
+        return NextResponse.json(
+          { success: false, error: 'Menu schedule not found' },
+          { status: 404 }
+        );
+      }
+
+      if (!schedule.isActive) {
+        return NextResponse.json(
+          { success: false, error: 'This menu is no longer available for the selected date' },
+          { status: 400 }
+        );
+      }
+
+      // Check if there are enough slots
+      if (schedule.maxOrders !== null && schedule.maxOrders !== undefined) {
+        const remainingSlots = schedule.maxOrders - schedule.currentOrders;
+        if (totalQuantity > remainingSlots) {
+          return NextResponse.json(
+            { success: false, error: `Only ${remainingSlots} slots remaining for this menu` },
+            { status: 400 }
+          );
+        }
+      }
+    }
 
     // Validate and calculate total
     let totalAmount = 0;
@@ -192,14 +231,20 @@ export async function POST(request: NextRequest) {
 
     await orderItemRepository.save(savedItems);
 
+    // Update schedule's currentOrders count
+    if (scheduleId) {
+      await scheduleRepository.increment(
+        { id: scheduleId },
+        'currentOrders',
+        totalQuantity
+      );
+    }
+
     // Fetch the saved order with relations
     const savedOrder = await orderRepository.findOne({
       where: { id: order.id },
     });
 
-    const kitchenRepository = dataSource.getRepository(KitchenEntity);
-    const addressRepository = dataSource.getRepository(AddressEntity);
-    
     const kitchen = await kitchenRepository.findOne({
       where: { id: kitchenId },
     });
