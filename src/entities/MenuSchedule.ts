@@ -14,6 +14,9 @@ export class MenuScheduleEntity {
   @Column({ type: 'int', nullable: true })
   maxOrders?: number;
 
+  @Column({ type: 'int', nullable: true })
+  maxOrdersPerCustomer?: number;
+
   @Column({ type: 'int', default: 0 })
   currentOrders!: number;
 

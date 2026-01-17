@@ -8,6 +8,7 @@ import { KitchenEntity } from '@/entities/Kitchen';
 import { AddressEntity } from '@/entities/Address';
 import { UserEntity } from '@/entities/User';
 import { MenuScheduleEntity } from '@/entities/MenuSchedule';
+import { In } from 'typeorm';
 
 export async function GET(request: NextRequest) {
   try {
@@ -162,8 +163,56 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      // Check if user already has an active order for this menu/schedule
+      // They must cancel their existing order first before placing a new one
+      const existingOrders = await orderRepository.find({
+        where: {
+          userId: user.id,
+          status: In(['pending', 'confirmed']),
+        },
+      });
+
+      // Check if any existing order is for the same date and menu
+      const scheduledDate = new Date(scheduledFor).toISOString().split('T')[0];
+      for (const existingOrder of existingOrders) {
+        const existingDate = new Date(existingOrder.scheduledFor).toISOString().split('T')[0];
+        if (existingDate === scheduledDate) {
+          // Check if this order contains the same menu item
+          const existingItems = await orderItemRepository.find({
+            where: { orderId: existingOrder.id },
+          });
+          
+          for (const item of items) {
+            const hasItem = existingItems.some((ei) => ei.menuId === item.menuId);
+            if (hasItem) {
+              return NextResponse.json(
+                { 
+                  success: false, 
+                  error: 'You already have an active pre-order for this menu. Please cancel your existing order first if you want to change the quantity.',
+                  code: 'EXISTING_ORDER'
+                },
+                { status: 400 }
+              );
+            }
+          }
+        }
+      }
+
       // Calculate total quantity for this order
       const totalQuantity = items.reduce((sum: number, item: { menuId: string; quantity: number }) => sum + item.quantity, 0);
+
+      // Check maxOrdersPerCustomer limit
+      if (schedule.maxOrdersPerCustomer !== null && schedule.maxOrdersPerCustomer !== undefined) {
+        if (totalQuantity > schedule.maxOrdersPerCustomer) {
+          return NextResponse.json(
+            { 
+              success: false, 
+              error: `Maximum ${schedule.maxOrdersPerCustomer} unit(s) allowed per customer for this menu` 
+            },
+            { status: 400 }
+          );
+        }
+      }
 
       // Check if slots are available
       if (schedule.maxOrders !== null && schedule.maxOrders !== undefined) {

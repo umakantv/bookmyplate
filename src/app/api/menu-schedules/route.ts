@@ -107,7 +107,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { menuId, startDate, endDate, maxOrders } = body;
+    const { menuId, startDate, endDate, maxOrders, maxOrdersPerCustomer } = body;
 
     if (!menuId || !startDate || !endDate) {
       return NextResponse.json(
@@ -165,6 +165,7 @@ export async function POST(request: NextRequest) {
       if (existing) {
         // Update existing
         existing.maxOrders = maxOrders || undefined;
+        existing.maxOrdersPerCustomer = maxOrdersPerCustomer || undefined;
         existing.isActive = true;
         await scheduleRepository.save(existing);
         schedules.push(existing);
@@ -174,6 +175,7 @@ export async function POST(request: NextRequest) {
           menuId,
           availableDate: date,
           maxOrders: maxOrders || undefined,
+          maxOrdersPerCustomer: maxOrdersPerCustomer || undefined,
           currentOrders: 0,
           isActive: true,
         });

@@ -199,6 +199,7 @@ export async function GET(request: NextRequest) {
           maxOrders: schedule.maxOrders,
           currentOrders: schedule.currentOrders,
           slotsRemaining: schedule.maxOrders ? schedule.maxOrders - schedule.currentOrders : null,
+          maxOrdersPerCustomer: schedule.maxOrdersPerCustomer || null,
           userPreOrder: userOrder ? {
             orderId: userOrder.orderId,
             quantity: userOrder.quantity,

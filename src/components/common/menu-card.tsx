@@ -171,6 +171,7 @@ interface BrowseMenuData {
   maxOrders?: number;
   currentOrders: number;
   slotsRemaining?: number | null;
+  maxOrdersPerCustomer?: number | null;
   userPreOrder?: UserPreOrder | null;
   menu: {
     id: string;
@@ -218,7 +219,10 @@ function MenuDetailDialog({
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [cancellingOrder, setCancellingOrder] = useState(false);
 
-  const maxQuantity = menu.slotsRemaining ?? 10;
+  // Calculate max quantity based on slots remaining and per-customer limit
+  const slotsLimit = menu.slotsRemaining ?? 99;
+  const customerLimit = menu.maxOrdersPerCustomer ?? 99;
+  const maxQuantity = Math.min(slotsLimit, customerLimit, 99);
   const images = menu.menu.images.length > 0 
     ? menu.menu.images 
     : [{ id: "placeholder", imageUrl: "/placeholder-food.jpg" }];
